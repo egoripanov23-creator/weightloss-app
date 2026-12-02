@@ -292,7 +292,7 @@
   }
   function dishImageUrl(name, recipe){
     var ingredients=parseIngredients(recipe).join(', ');
-    var prompt='professional food photography of '+name+', ingredients: '+ingredients+', appetizing, high detail, natural lighting, real food texture, 85mm lens, f/2.8, shallow depth of field, food magazine style, clean composition, no text';
+    var prompt='professional food photography of '+name+', appetizing food photography, high detail, natural lighting, real food texture, 85mm lens, f/2.8, shallow depth of field, food magazine style, clean composition, no text';
     var seed=0; for(var i=0;i<name.length;i++) seed=(seed*31+name.charCodeAt(i))>>>0;
     return 'https://image.pollinations.ai/prompt/'+encodeURIComponent(prompt)+'?width=768&height=512&model=flux&nologo=true&private=true&safe=true&enhance=true&seed='+seed;
   }
