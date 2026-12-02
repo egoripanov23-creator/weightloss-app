@@ -57,6 +57,96 @@ PENDING_REGISTRATIONS = {}
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("weightloss-bot")
 
+# ---------- Security headers / CORS / rate limit ----------
+ALLOWED_ORIGINS = [
+    o.strip()
+    for o in os.environ.get("ALLOWED_ORIGINS", "https://aifoodbot.duckdns.org,https://egoripanov23-creator.github.io").split(",")
+    if o.strip()
+]
+
+SECURITY_HEADERS = {
+    "Content-Security-Policy": (
+        "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; "
+        "img-src 'self' data: blob: https:; font-src 'self' data:; connect-src *; "
+        "frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'"
+    ),
+    "Strict-Transport-Security": "max-age=63072000; includeSubDomains",
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "no-referrer",
+    "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
+}
+
+RATE_LIMITS = {
+    "/api/auth/login": (10, 60),          # 10 attempts / min / IP
+    "/api/auth/register/pending": (5, 60),
+    "/api/generate-image": (30, 60),      # 30 generations / min / IP
+    "/api/tickets/create": (10, 60),
+    "/api/tickets": (30, 60),
+}
+
+def _cors_headers_for(request):
+    origin = request.headers.get("Origin") or ""
+    if origin and origin in ALLOWED_ORIGINS:
+        return {
+            "Access-Control-Allow-Origin": origin,
+            "Access-Control-Allow-Methods": "POST, GET, OPTIONS",
+            "Access-Control-Allow-Headers": "Content-Type",
+            "Access-Control-Max-Age": "86400",
+        }
+    return {
+        "Access-Control-Allow-Origin": "",
+        "Access-Control-Allow-Methods": "",
+        "Access-Control-Allow-Headers": "",
+        "Access-Control-Max-Age": "",
+    }
+
+def _apply_security_headers(response, request=None):
+    for k, v in SECURITY_HEADERS.items():
+        response.headers[k] = v
+    if request is not None and request.path.startswith("/api/"):
+        response.headers["Cache-Control"] = "no-store"
+        h = _cors_headers_for(request)
+        for k, v in h.items():
+            if v == "":
+                response.headers.pop(k, None)
+            else:
+                response.headers[k] = v
+    return response
+
+def _rate_limit_ok(request):
+    path = request.path or ""
+    if not path.startswith("/api/"):
+        return True
+    limit, window = RATE_LIMITS.get(path, (60, 60))
+    key = (request.remote or "unknown") + "|" + path
+    now = time.monotonic()
+    hits = _rate_state.get(key)
+    if hits is None or now - hits[0] >= window:
+        _rate_state[key] = [1, now, window]
+        return True
+    hits[0] += 1
+    return hits[0] <= limit
+
+_rate_state = {}
+
+@web.middleware
+async def security_middleware(request, handler):
+    if request.method == "OPTIONS" and request.path.startswith("/api/"):
+        response = web.Response(status=204)
+        for k, v in _cors_headers_for(request).items():
+            if v == "":
+                response.headers.pop(k, None)
+            else:
+                response.headers[k] = v
+        return response
+    if not _rate_limit_ok(request):
+        response = web.json_response({"error": "rate limit exceeded"}, status=429)
+        return _apply_security_headers(response, request)
+    response = await handler(request)
+    return _apply_security_headers(response, request)
+
+
 def _load_session_key():
     b64 = os.environ.get("SESSION_PRIVATE_KEY_B64", "").strip()
     if not b64:
@@ -972,7 +1062,7 @@ async def handle_telegram_webhook(request):
     return web.Response(text="ok")
 
 async def start_api():
-    app = web.Application()
+    app = web.Application(middlewares=[security_middleware])
     app.router.add_get("/api/health", handle_health)
     app.router.add_post("/api/auth/register/pending", handle_pending_registration)
     app.router.add_post("/api/auth/login", handle_login)
