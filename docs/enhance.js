@@ -606,17 +606,7 @@
         macros.style.display='none';
       }
 
-      // action chips
-      var acts=document.createElement('div'); acts.className='v2-actions';
-      acts.innerHTML='<button type="button" class="v2-chip" data-act="photo" aria-label="3D модель блюда">🧊 3D модель</button>'+
-        '<button type="button" class="v2-chip v2-chip--vid" data-act="video" aria-label="Видео-инструкция приготовления">🎬 Видеогайд</button>';
-      card.appendChild(acts);
-      acts.querySelector('[data-act="photo"]').addEventListener('click',function(){
-        ensureModal(); open3D(name,recipe);
-      });
-      acts.querySelector('[data-act="video"]').addEventListener('click',function(){
-        ensureModal(); openVideo(name,recipe);
-      });
+      // action chips removed by user request
     });
   }
 
